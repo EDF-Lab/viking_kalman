@@ -1,0 +1,6 @@
+# Testing and linting tools
+pytest
+ruff
+
+# Install the local package in editable mode (will trigger C-extension build)
+-e .

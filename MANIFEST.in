@@ -1,0 +1,2 @@
+include src/viking_kalman/iterative_grid_search.c
+include src/viking_kalman/loglik.c

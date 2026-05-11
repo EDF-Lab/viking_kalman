@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+viking_kalman.egg-info/
+venv/
+.venv/
+.vscode/
+*_cache/
+build/
+dist/
+divers/

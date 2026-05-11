@@ -1,0 +1,79 @@
+name: Build and Upload Wheels
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build_wheels:
+    name: Build wheels on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false 
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-14]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GSL (Windows Only)
+        if: runner.os == 'Windows'
+        run: |
+          vcpkg install gsl:x64-windows
+          echo "GSL_INCLUDE=C:\vcpkg\packages\gsl_x64-windows\include" >> $env:GITHUB_ENV
+          echo "GSL_LIB=C:\vcpkg\packages\gsl_x64-windows\lib" >> $env:GITHUB_ENV
+
+      - name: Build wheels
+        uses: pypa/cibuildwheel@v2.21.3
+        env:
+          CIBW_SKIP: cp36-* cp37-* pp* cp38-macosx_arm64 *-win32
+          
+          CIBW_BEFORE_ALL_LINUX: "yum install -y gsl-devel || apk add gsl-dev"
+          
+          CIBW_ENVIRONMENT_WINDOWS: 'INCLUDE="$GSL_INCLUDE;$INCLUDE" LIB="$GSL_LIB;$LIB"'
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "pip install delvewheel && delvewheel repair -w {dest_dir} {wheel} --add-path C:\\vcpkg\\packages\\gsl_x64-windows\\bin"
+
+          CIBW_BEFORE_ALL_MACOS: "curl -LO https://ftp.gnu.org/gnu/gsl/gsl-2.8.tar.gz && tar -xzf gsl-2.8.tar.gz && cd gsl-2.8 && env CFLAGS='-arch x86_64 -arch arm64' LDFLAGS='-arch x86_64 -arch arm64' MACOSX_DEPLOYMENT_TARGET=11.0 ./configure --disable-dependency-tracking && make -j4 && sudo make install"
+          CIBW_ARCHS_MACOS: "x86_64 arm64"
+          CIBW_ENVIRONMENT_MACOS: "CFLAGS='-arch x86_64 -arch arm64' LDFLAGS='-arch x86_64 -arch arm64 -L/opt/homebrew/lib -L/usr/local/lib -Wl,-rpath,/opt/homebrew/lib -Wl,-rpath,/usr/local/lib' CPPFLAGS='-I/opt/homebrew/include -I/usr/local/include' MACOSX_DEPLOYMENT_TARGET='11.0'"
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cibw-wheels-${{ matrix.os }}-${{ strategy.job-index }}
+          path: ./wheelhouse/*.whl
+
+  build_sdist:
+    name: Build source distribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build sdist
+        run: pipx run build --sdist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cibw-sdist
+          path: dist/*.tar.gz
+
+  upload_pypi:
+    needs: [build_wheels, build_sdist]
+    runs-on: ubuntu-latest
+    
+    # Required for Trusted Publishing to PyPI
+    permissions:
+      id-token: write
+      contents: read
+  
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cibw-*
+          path: dist
+          merge-multiple: true
+  
+      - name: Publish package to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
